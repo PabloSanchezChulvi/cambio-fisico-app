@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Cambio físico</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icono-180.png">
+<meta name="theme-color" content="#1d1e20">
+<meta name="apple-mobile-web-app-title" content="Cambio físico">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<header id="cabecera"></header>
+<main id="vista"></main>
+<p id="aviso" role="alert" hidden></p>
+<div id="descanso" role="timer" hidden></div>
+<nav id="pestanas" aria-label="Secciones" hidden>
+  <button data-vista="hoy">Hoy</button><button data-vista="medidas">Medidas</button><button data-vista="progreso">Progreso</button>
+</nav>
+<dialog id="ajustes" aria-label="Sincronización"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
