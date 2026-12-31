@@ -1,6 +1,6 @@
 // Al publicar cambios hay que subir la VERSION: así el móvil descarga todos los archivos juntos y nunca mezcla viejos y nuevos.
-const VERSION = 'app-3'
-const ARCHIVOS = ['./', 'app.js', 'materia.js', 'cuerpo.bin', 'datos.js', 'logica.js', 'estilo.css', 'mona.woff2', 'icono-192.png', 'manifest.webmanifest']
+const VERSION = 'app-4'
+const ARCHIVOS = ['./', 'app.js', 'materia.js', 'gestos.js', 'cuerpo.bin', 'datos.js', 'logica.js', 'estilo.css', 'mona.woff2', 'icono-192.png', 'manifest.webmanifest']
 
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(ARCHIVOS.map(a => new Request(a, { cache: 'reload' })))).then(() => self.skipWaiting())))

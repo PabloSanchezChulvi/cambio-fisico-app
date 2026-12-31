@@ -1,5 +1,6 @@
 import * as L from './logica.js'
 import { crearMateria, GRUPOS } from './materia.js'
+import { gestoDe } from './gestos.js'
 import { hoy, LS, avisos, cfg, D, ocupado, error, cola, leerDatos, sincronizar, apuntar, foto, conectar, quitarDatos } from './datos.js'
 
 const { num, lunes, diaDe, sumaDias } = L
@@ -239,7 +240,7 @@ function vSerie() {
   const cab = `<header class="alto"><button class="pastilla vuelve" data-a="hoy" aria-label="Volver a ${esc(nombreDe(S.dia) || DIA[S.dia])}">${icono('atras')}</button>${fecha === hoy() ? '<b class="demas pastilla" data-demas></b>' : `<b class="demas pastilla">${fechaDe(fecha, { weekday: 'short', day: 'numeric' })}</b>`}<span class="hueca"></span>${panel ? '<button class="pastilla" data-a="panel" data-v="">Volver a la serie</button>'
     : `<button class="pastilla" data-a="panel" data-v="tecnica">Técnica</button>${S.previo ? '' : '<button class="pastilla" data-a="panel" data-v="ocupada">Ocupada</button><button class="pastilla" data-a="nota">Nota</button>'}`}</header>
     <div class="quien">${nombre(F.e, 'h1')}</div>`
-  if (panel) return `<div class="serie panel"><div class="cuerpo"></div>${cab}${panel(it, S)}</div>`
+  if (panel) return `<div class="serie panel ${ui.panel}"><div class="cuerpo"></div>${cab}${panel(it, S)}</div>`
 
   const fallo = it.r.rir.match(/(nunca|sin llegar) al fallo/)?.[0]
   const reserva = `<p class="rango">${lleno ? '<b>Hecho</b>' : `<b>${s ? `Corrigiendo la serie ${n}` : `Serie ${n} de ${it.total}`}</b><span>De ${esc(it.p.reps_min)} a ${esc(it.p.reps_max)}</span><span>RIR ${esc(L.rirDe({ ...it.r, ejercicio: it.activo }, f, n === it.total))}${fallo ? `, ${fallo}` : ''}</span>`}</p>`
@@ -273,7 +274,7 @@ function pOcupada(it, S) {
 }
 function pTecnica(it) {
   const t = D.tecnica.get(it.activo) ?? D.tecnica.get(it.r.ejercicio); if (!t) return '<p class="voz">Este ejercicio no tiene ficha.</p>'
-  return `<div class="tecnica hoja">${it.activo !== it.r.ejercicio && !D.tecnica.has(it.activo) ? `<p class="voz">La ficha es la de ${esc(corto(it.r.ejercicio))}.</p>` : ''}<div class="fotos">${t.fotos.map((f, i) => `<figure><img data-ruta="${esc(f)}" alt="${i ? 'Final' : 'Inicio'} del movimiento"></figure>`).join('')}</div><div class="ficha cristal">${texto(t.texto)}</div></div>`
+  return `<div class="tecnica hoja">${it.activo !== it.r.ejercicio && !D.tecnica.has(it.activo) ? `<p class="voz">La ficha es la de ${esc(corto(it.r.ejercicio))}.</p>` : ''}<div class="fotos">${t.fotos.map((f, i) => `<figure><img data-ruta="${esc(f)}" alt="${i ? 'Final' : 'Inicio'} del movimiento"></figure>`).join('')}</div><div class="ficha cristal">${texto(t.texto)}</div>${M && gestoDe(it.activo) ? '<p class="voz">La figura orienta el gesto. Para los detalles, manda la ficha.</p>' : ''}</div>`
 }
 /** El poco Markdown que usan las fichas: párrafos, listas y negrita. El texto se escapa antes. */
 function texto(md) {
@@ -289,7 +290,7 @@ function vDescanso() {
   return `<div class="descanso"><svg class="filo" aria-hidden="true"><defs><linearGradient id="brasa" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffd694"/><stop offset=".5" stop-color="#ff8a3c"/><stop offset="1" stop-color="#ff3d4a"/></linearGradient></defs><rect class="halo" width="100%" height="100%" rx="46" pathLength="1"/><rect width="100%" height="100%" rx="46" pathLength="1"/></svg>
     <header class="alto"><button class="pastilla vuelve" data-a="hoy" aria-label="Volver a ${esc(nombreDe(S.dia) || DIA[S.dia])}">${icono('atras')}</button><span class="hueca"></span>${u ? `<button class="pastilla" data-a="corrige" data-v="${u.n}" data-e="${esc(u.e)}">Corregir el ${esc(u.s.reps)}</button><button class="pastilla" data-a="deshacer">Deshacer</button>` : ''}</header>
     <div class="cuerpo"></div>
-    <div class="reloj"><p class="tiempo" id="tiempo" role="timer"></p><p>${m ? `${musculo(m)} recuperando` : 'Descanso'}</p></div>
+    <div class="reloj"><p class="tiempo" id="tiempo" role="timer"></p><p id="recupera" data-m="${m ? `${musculo(m)} recuperando` : 'Descanso'}">${m ? `${musculo(m)} recuperando` : 'Descanso'}</p></div>
     <div class="abajo">${S.sinRir ? preguntaRir(S.sinRir, null, S.sinRir.activo === u?.e ? '' : ` en la primera de ${corto(S.sinRir.activo)}`) : ''}
     <div class="viene cristal ${S.sinRir ? 'breve' : ''}"><div class="quien">${nombre(it.activo)}</div>
       <div class="pesa"><b class="kg ${it.kg === null ? 'hueco' : it.kg ? '' : 'cero'}">${it.kg === null ? 'Sin peso puesto' : `${kilos(it.kg)}${it.kg ? '<small>kg</small>' : ''}`}</b><div class="teclas">${it.kg === null ? '' : teclas(it, it.kg, pasoDe(it))}</div></div>
@@ -499,33 +500,42 @@ const MIRA = {
 }
 const BRASA = [1, .5, .18], ORO = [1, .64, .25], HIELO = [.42, .72, 1], CENTRO = [0, 0, 0]
 const deGrupo = m => GRUPOS.indexOf(m)
-let mira = { foco: CENTRO, zoom: 1 }
+let mira = { foco: CENTRO, zoom: 1 }, baile = 0
+/** El cuerpo hace el ejercicio: su encuadre sale del propio movimiento. */
+function hace(e) { const id = gestoDe(e); if (!id) return false; M.gesto.haz(id); mira = M.gesto.encuadre(id); M.quiere.giro = mira.vista; M.late = true; return true }
 function escena() {
   if (!M) return
   const q = M.quiere, P = ui.pantalla, S = ['hoy', 'serie', 'descanso'].includes(P) && D ? sesion() : null
-  q.calor.fill(0); q.frio.fill(0); q.polvo = 0; q.mez = 0; q.giro = null; q.tono = BRASA; q.cab = .04; q.fondoB = [.045, .085, .15]; mira = { foco: CENTRO, zoom: 1 }
+  q.calor.fill(0); q.frio.fill(0); q.polvo = 0; q.mez = 0; q.giro = null; q.tono = BRASA; q.cab = .04; q.fondoB = [.045, .085, .15]; mira = { foco: CENTRO, zoom: 1 }; M.late = false; M.vaiven = .13; M.jadeo = 0; M.gesto.ritmo = 1
   const enciende = (r, v) => { q.calor[deGrupo(r.musculo)] = Math.max(q.calor[deGrupo(r.musculo)], v); for (const m of r.secundarios.split(';').filter(Boolean)) q.calor[deGrupo(m)] = Math.max(q.calor[deGrupo(m)], v * .3) }
   const acerca = (m, k = 1) => { const [foco, giro, zoom] = MIRA[m] ?? [CENTRO, null, 1]; mira = { foco, zoom: 1 + (zoom - 1) * k }; q.giro = giro }
-  if (P === 'conectar') { q.polvo = .22; q.calor.fill(0) }
+  let quieta = true
+  if (P === 'conectar') { const [id, ...ms] = MUESTRA[baile % MUESTRA.length]; M.gesto.haz(id); mira = M.gesto.encuadre(id); q.giro = mira.vista; M.late = quieta = false; ms.forEach((m, i) => { q.calor[deGrupo(m)] = i ? .5 : 1 }) }
   else if (P === 'hoy' && S) {
     const ys = S.its.map(it => MIRA[it.p.musculo]?.[0][1] ?? 0), alto = ys.reduce((a, b) => a + b, 0) / ys.length
     for (const it of S.its) if (it.hechas) enciende(it.p, .45 + .6 * Math.min(1, it.hechas / it.plan))
     if (S.toca) { enciende(S.toca.p, .5); q.giro = MIRA[S.toca.p.musculo]?.[1] ?? null }
     mira = S.toca ? { foco: [0, alto * .72, 0], zoom: 1.46 } : { foco: CENTRO, zoom: 1.04 }
+    if (S.toca) { if (hace(S.toca.activo)) { quieta = false; enciende(S.toca.p, 1) } } else { M.gesto.haz('posado'); mira = M.gesto.encuadre('posado'); q.giro = mira.vista; quieta = false }
     q.fondoB = S.toca ? q.fondoB : [.16, .06, .035]
   } else if (P === 'serie' && S && !ui.panel) {
     const F = foco(S), n = $('[data-cifra]'); if (!F) return
     if (n) { q.mez = 1; q.tono = SUBE.includes(F.it.c.clase) ? ORO : F.it.c.clase === 'descarga' ? HIELO : BRASA; q.fondoB = F.it.c.clase === 'descarga' ? q.fondoB : [.15, .055, .03]; escribeCifra(n) }
-    else { acerca(F.it.p.musculo, .8); enciende(F.it.p, .75) }
-  } else if (P === 'serie' && S) { const F = foco(S); if (F) { acerca(F.it.p.musculo, .8); enciende(F.it.p, .8) } }
-  else if (P === 'descanso' && S) { const p = D.plan.get(LS.leer('descanso')?.ult?.e); if (p) { acerca(p.musculo); enciende(p, calorDescanso()) } q.fondoB = [.12, .055, .05] }
+    else { acerca(F.it.p.musculo, .8); quieta = !hace(F.it.activo); enciende(F.it.p, quieta ? .75 : 1) }
+  } else if (P === 'serie' && S) { const F = foco(S); if (F) { acerca(F.it.p.musculo, .8); quieta = !hace(F.it.activo); enciende(F.it.p, quieta ? .8 : 1) } }
+  else if (P === 'descanso' && S) { const p = D.plan.get(LS.leer('descanso')?.ult?.e), sig = foco(S)?.it; if (p) { acerca(p.musculo); enciende(p, calorDescanso()) } q.fondoB = [.12, .055, .05]; if (quedan() < PREPARA && sig && hace(sig.activo)) { quieta = false; q.calor.fill(0); enciende(sig.p, 1) } const n = $('#recupera'); if (n) n.textContent = quieta ? n.dataset.m : `Ahora, ${corto(sig.activo)}` }
   else if (P === 'medidas') { const n = $('[data-cifra]'); if (n) { q.mez = 1; q.tono = HIELO; escribeCifra(n) } else mira.zoom = 1.02 }
   else if (P === 'progreso') {
     const m = ui.historia ? D.plan.get(ui.historia)?.musculo : ui.musculo
     for (const [g, v] of Object.entries(ui.vol ?? {})) if (GRUPOS.includes(g)) q.calor[deGrupo(g)] = v
     if (m) { if (ui.historia) q.calor.fill(0); acerca(m, .9); q.calor[deGrupo(m)] = Math.max(.7, q.calor[deGrupo(m)]) }
+    if (ui.historia && hace(ui.historia)) { quieta = false; q.calor[deGrupo(m)] = 1 }
   }
+  if (quieta) M.gesto.haz('quieto')
 }
+/** Lo que enseña la pantalla de conectar mientras no hay datos. */
+const MUESTRA = [['posado', 'biceps', 'deltoide_lateral'], ['jalon', 'espalda', 'biceps'], ['sentadilla', 'cuadriceps', 'gluteo'], ['inclinadoMancuernas', 'pecho', 'deltoide_anterior'], ['rumano', 'isquios', 'gluteo'], ['lateral', 'deltoide_lateral']]
+const PREPARA = 20, quedan = () => { const d = LS.leer('descanso'); return d ? (d.fin - Date.now()) / 1000 : 0 }  // los últimos segundos del descanso, el cuerpo enseña lo que viene
 /** El músculo sale de la serie al rojo y se enfría según pasa el descanso. */
 const calorDescanso = () => { const d = LS.leer('descanso'); return d ? .28 + .95 * Math.max(0, Math.min(1, (d.fin - Date.now()) / 1000 / d.total)) : .3 }
 function escribeCifra(n) { const s = getComputedStyle(n), t = (n.value ?? n.textContent) || ''; if (t) M.escribe(t.replace('sin peso', '0'), { px: parseFloat(s.fontSize), peso: s.fontWeight }) }
@@ -533,29 +543,32 @@ const enMundo = (x, y) => { const h = innerHeight / 2; return [(x - innerWidth /
 /** En cada fotograma el cuerpo y la cifra se ponen donde diga la página, así se mueven con ella. */
 function ancla() {
   const h = innerHeight / 2, c = $('.cuerpo'), n = $('[data-cifra]'), q = M.quiere, tapa = $('.peso.hueco, .panel .hoja')?.getBoundingClientRect()
-  M.corte = tapa && c && tapa.right > c.getBoundingClientRect().left + 40 ? enMundo(0, tapa.top)[1] : -9  // el cuerpo se deshace antes de llegar al texto
+  const caja = c?.getBoundingClientRect(); M.corte = tapa && c && tapa.right > caja.left + 40 && tapa.left < caja.left + caja.width / 2 ? enMundo(0, tapa.top)[1] : -9  // el cuerpo se deshace antes de llegar al texto
   if (n) { const r = n.getBoundingClientRect(); M.es.sitioC = q.sitioC = enMundo(r.left + r.width / 2, r.top + r.height / 2) }
-  if (c) { const r = c.getBoundingClientRect(), k = r.height / 2 / h; q.sitio = enMundo(r.left + r.width / 2, r.top + r.height / 2); q.esc = k * mira.zoom * .97; q.foco = mira.foco } else if (n) { q.sitio = q.sitioC; q.foco = CENTRO }
+  if (c) { const r = c.getBoundingClientRect(), k = r.height / 2 / h; q.sitio = enMundo(r.left + r.width / 2, r.top + r.height / 2); q.foco = mira.foco
+    if (mira.alto) { const H = $('.hoja, .reloj')?.getBoundingClientRect(), m = r.left + r.width / 2, t = H && H.left < m && H.right > m ? H.top : r.bottom, b = t > r.top + 120 ? Math.min(r.bottom, t + 14) : r.bottom, y = r.top + (ui.pantalla === 'descanso' ? 64 : 0), a = (b - y) / 2 / h; M.fondo = Math.max(-1, enMundo(0, b)[1] - .06); q.sitio = enMundo(r.left + r.width / 2, (y + b) / 2); q.esc = Math.min(a * .97 / mira.alto, r.width / 2 / h * .98 / mira.ancho) } else M.fondo = -1, q.esc = Math.min(k * .97, r.width / 2 / h * 2.1) * mira.zoom } else if (n) { q.sitio = q.sitioC; q.foco = CENTRO }
 }
 const vaiven = { x: 0, y: 0 }
+let listo = 0
 async function enciendeMotor() {
   const lienzo = $('#lienzo'), ahorra = navigator.connection?.saveData
-  try { await document.fonts.load('750 300px Mona'); M = await crearMateria(lienzo, { n: raton.matches ? 70000 : 48000 }) } catch (e) { console.warn(e) }
+  try { await document.fonts.load('750 300px Mona'); M = await crearMateria(lienzo, { n: raton.matches ? 64000 : 40000 }) } catch (e) { console.warn(e) }
   document.body.classList.toggle('sinmotor', !M); if (!M) return
-  M.dprMax = raton.matches ? 2 : ahorra ? 1.25 : 1.75; if (quieto.matches) M.gira = 0
+  M.dprMax = raton.matches ? 2 : ahorra ? 1.25 : 1.75; if (quieto.matches) { M.gira = 0; M.parado = true }
   lienzo.addEventListener('webglcontextlost', e => { e.preventDefault(); M = null; document.body.classList.add('sinmotor') }, { once: true })
   lienzo.addEventListener('webglcontextrestored', enciendeMotor, { once: true })
-  escena(); let antes = 0, suma = 0, vistos = 0; const suyo = M
+  escena(); let antes = 0, suma = 0, vistos = 0; const suyo = M; listo = performance.now() + 1500  // el arranque y la vuelta de segundo plano siempre dan tirones: no cuentan
   const paso = ms => {
     if (M !== suyo) return
     requestAnimationFrame(paso); const dt = ms - antes, vivo = ms - tocado < 5000 || M.es.mez !== M.quiere.mez || Math.abs(M.es.vy) > .6
     if (dt < (vivo ? 12 : 30)) return  // en reposo, a 30 por segundo: menos batería
     antes = ms; ancla()
     const [x, y] = M.inclina; M.inclina = [x + ((vaiven.x || Math.sin(ms / 2100) * .14) - x) * .06, y + ((vaiven.y || Math.sin(ms / 2900) * .05) - y) * .06]
-    if (ui.pantalla === 'descanso') { const g = deGrupo(D.plan.get(LS.leer('descanso')?.ult?.e)?.musculo); if (g > 0) M.quiere.calor[g] = calorDescanso() }
+    if (ui.pantalla === 'descanso') { const g = deGrupo(D.plan.get(LS.leer('descanso')?.ult?.e)?.musculo); M.jadeo = quieto.matches ? 0 : Math.max(0, calorDescanso() - .28); if (quedan() < PREPARA !== !!M.late) escena(); else if (g > 0 && !M.late) M.quiere.calor[g] = calorDescanso() }
+    if (ui.pantalla === 'conectar' && !quieto.matches && ms / 6800 > baile + 1) { baile = ms / 6800 | 0; escena() }
     M.fotograma(ms)
     // Si el móvil no llega, menos resolución y menos partículas hasta que vaya fino
-    if (vivo && dt < 200) { suma += dt; if (++vistos === 45) { if (suma / 45 > 22) M.afloja(suma / 45); vistos = suma = 0 } }
+    if (ms > listo) { suma += vivo ? dt : dt * .46; if (++vistos === 45 || suma > 1200 && vistos > 3) { if (suma / vistos > 22) M.afloja(suma / vistos); vistos = suma = 0 } }
   }
   requestAnimationFrame(paso)
 }
@@ -822,6 +835,7 @@ document.addEventListener('submit', async e => {
 
 let escondida = 0
 document.addEventListener('visibilitychange', () => {
+  listo = performance.now() + 1500
   if (document.hidden) { escondida = Date.now(); para(); document.activeElement?.blur(); luz = null; if (cola().length) sincronizar(); return }  // blur: lo escrito y sin confirmar se guarda
   if (fecha !== hoy() && Date.now() - escondida > 3e5) { fecha = hoy(); ui.ver = null; ir('hoy') }  // el día que se corregía por la mañana no vale para la sesión de la tarde
   despierta(); sincronizar(true)
