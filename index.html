@@ -10,18 +10,18 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icono.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icono-180.png">
-<meta name="theme-color" content="#1d1e20">
+<link rel="preload" href="encode-sans.woff2" as="font" type="font/woff2" crossorigin>
+<meta name="theme-color" content="#eef0f4">
 <meta name="apple-mobile-web-app-title" content="Cambio físico">
 <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
-<header id="cabecera"></header>
+<nav id="pestanas" aria-label="Secciones" hidden>
+  <button data-vista="hoy" data-t="Hoy">Hoy</button><button data-vista="progreso" data-t="Progreso">Progreso</button><button data-vista="medidas" data-t="Medidas">Medidas</button><button data-a="vuelve" id="queda" class="ahora" hidden></button>
+</nav>
 <main id="vista"></main>
 <p id="aviso" role="alert" hidden></p>
-<div id="descanso" role="timer" hidden></div>
-<nav id="pestanas" aria-label="Secciones" hidden>
-  <button data-vista="hoy">Hoy</button><button data-vista="medidas">Medidas</button><button data-vista="progreso">Progreso</button>
-</nav>
+<p id="dicho" role="status" class="oculto"></p>
 <dialog id="ajustes" aria-label="Sincronización"></dialog>
 <script type="module" src="app.js"></script>
 </body>

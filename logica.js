@@ -33,14 +33,15 @@ export const escribirCSV = ({ campos, filas }) => [campos, ...filas.map(f => cam
 
 export const idFila = (fila, clave) => clave.map(c => String(fila[c] ?? '').trim()).join('|')
 
-/** Aplica los cambios pendientes: {k: id de la fila, v: campos nuevos, o null para borrar}. Repetirlos no cambia nada. */
+/** Aplica los cambios pendientes: {k: id de la fila, v: campos nuevos, o null para borrar}. Repetirlos no cambia nada. Una fila que se queda sin datos se va. */
 export function aplicar({ campos, filas }, ops, clave) {
   campos = [...campos]; filas = [...filas]
   for (const { k, v } of ops) {
     const i = filas.findIndex(f => idFila(f, clave) === k)
     if (v === null) { if (i >= 0) filas.splice(i, 1); continue }
     for (const c in v) if (!campos.includes(c)) campos.push(c)
-    if (i >= 0) filas[i] = { ...filas[i], ...v }; else filas.push(v)
+    const fila = { ...filas[i], ...v }, vacia = Object.keys(fila).every(c => clave.includes(c) || !fila[c])
+    if (i >= 0) filas.splice(i, 1, ...vacia ? [] : [fila]); else if (!vacia) filas.push(fila)
   }
   return { campos, filas: filas.sort((a, b) => a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0) }
 }
@@ -114,4 +115,108 @@ export function fichas(md) {
     })
   }
   return m
+}
+
+// ---------- La serie que toca (reglas de Plan/Entrenamiento.md) ----------
+/** Los ejercicios de una sesión, en bloques: una superserie (descanso de 30 s o menos) va junta con el siguiente. */
+export function bloques(rutina, dia) {
+  const bs = []; let junto = false
+  for (const r of rutina.filter(r => r.dia === dia && +r.orden).sort((a, b) => a.orden - b.orden)) {
+    junto ? bs.at(-1).push(r) : bs.push([r])
+    junto = +r.descanso_seg > 0 && +r.descanso_seg <= 30
+  }
+  return bs
+}
+
+/** Las veces anteriores de un ejercicio, de la más vieja a la última. */
+export const previas = (series, ejercicio, antesDe = '9999') =>
+  [...agrupar(series.filter(s => s.ejercicio === ejercicio && s.fecha < antesDe && num(s.kg) !== null && num(s.reps)), s => s.fecha)]
+    .sort(([a], [b]) => a < b ? -1 : 1)
+    .map(([fecha, fs]) => ({ fecha, kg: Math.max(...fs.map(f => num(f.kg))), sets: fs.sort((a, b) => a.serie - b.serie) }))
+
+const saltoDelPlan = (e, kg) => /mancuern|pájaros|goblet/i.test(e) ? (kg < 10 ? 1 : 2) : /hack|rumano|prensa (inclinada|horizontal)|^sentadilla/i.test(e) ? 5 : 2.5
+/** Qué kilos se escriben (Registro mínimo de Entrenamiento.md). */
+export const queKilos = e => /mancuern|pájaros|goblet/i.test(e) ? 'Kilos de una mancuerna' : /multipower|hack|prensa|disco/i.test(e) ? 'Solo los discos' : /barra(?! Z)/i.test(e) ? 'Con la barra, 20 incluidos' : /barra Z/i.test(e) ? 'Con la barra incluida' : sinPeso(e) ? 'Solo el lastre' : 'El número de la placa'
+/** Ejercicios que se pueden hacer sin peso añadido. */
+export const sinPeso = e => /dominad|crunch inverso|extensión de cadera|elevación de rodillas/i.test(e)
+
+/** El menor salto de peso ya usado (de 1 kg o más). Sin historial, o si el usado es de cuando buscaba la carga, el del plan. */
+export function salto(series, ejercicio, kg) {
+  const usados = [...new Set(series.filter(s => s.ejercicio === ejercicio).map(s => num(s.kg)).filter(x => x !== null))].sort((a, b) => a - b)
+  const menor = Math.min(...usados.slice(1).map((x, i) => +(x - usados[i]).toFixed(2)).filter(x => x >= 1)), plan = saltoDelPlan(ejercicio, kg)
+  return menor <= plan * 4 ? menor : plan
+}
+
+/** Repeticiones que hay que llegar a hacer en todas para subir: si el salto pasa del 7 %, dos más que el tope. */
+export const tope = (r, kg, paso) => +r.reps_max + (paso / kg > 0.07 ? 2 : 0)
+
+const esDescarga = (fecha, fases) => fases.find(f => f.semana === lunes(fecha))?.columna === 'series_descarga'
+
+const PIERNA = /cuadriceps|isquios|gluteo|gemelo/
+/** Qué peso toca en esa fecha y por qué. {clase, kg, antes, tope, paso, ref: la sesión con la que se compara, previas}
+ *  La columna opcional `carga` de fases.csv frena las subidas: «igual» repite el peso, salvo que sobraran 4 o más o todas pasaran del máximo en 2; «igual pierna» no sube en pierna. */
+export function consejo(series, ejercicio, r, fecha, fases) {
+  const ps = previas(series, ejercicio, fecha), ref = ps.findLast(p => !esDescarga(p.fecha, fases)) ?? ps.at(-1)
+  if (!ref) return { clase: 'primera', kg: null, previas: ps, tope: +r.reps_max }
+  const { kg } = ref, paso = salto(series, ejercicio, kg), t = tope(r, kg, paso), c = { kg, tope: t, paso, ref, previas: ps }
+  if (faseDe(fecha, fases).columna === 'series_descarga') return { ...c, clase: 'descarga' }
+  if (ref !== ps.at(-1)) return { ...c, clase: 'vuelta' }
+  const sets = ref.sets.map(s => [num(s.kg), num(s.reps)]), v = siguiente(sets, +r.reps_min, t), carga = fases.find(f => f.semana === lunes(fecha))?.carga ?? ''
+  const sobra = carga === 'igual' && (num(ref.sets[0].rir) >= 4 || Math.min(...sets.map(([, x]) => x)) >= +r.reps_max + 2)
+  if (carga === 'igual' && !sobra || carga === 'igual pierna' && v === 'SUBE' && PIERNA.test(r.musculo)) return { ...c, clase: 'fijo' }
+  if (sobra) return { ...c, clase: 'sobra', antes: kg, kg: +(kg + paso).toFixed(2) }
+  if (v === 'SUBE') { const nuevo = +(kg + paso).toFixed(2); return { ...c, clase: 'sube', antes: kg, kg: nuevo, tope: tope(r, nuevo, paso) } }
+  if (v === 'BAJA' && kg > 0) return { ...c, clase: 'baja', antes: kg, kg: Math.max(0, +(kg - paso * Math.max(1, Math.ceil(kg * 0.05 / paso))).toFixed(2)) }
+  return { ...c, clase: siguiente(sets, +r.reps_min, +r.reps_max) === 'SUBE' ? 'grande' : 'repite', mezcla: sets.some(([x]) => x < kg), faltan: ref.sets.reduce((s, x) => s + Math.max(0, t - num(x.reps)), 0) }
+}
+
+/** Repeticiones previstas para la serie n con ese peso, según lo último hecho hoy o la misma serie de la otra vez. */
+export function previstas(c, r, kg, n, hoy) {
+  const min = +r.reps_min, max = Math.max(+r.reps_max, c.tope ?? 0), ref = hoy ?? c.ref?.sets[Math.min(n, c.ref.sets.length) - 1]
+  if (!ref) return Math.round((min + +r.reps_max) / 2)
+  const suyas = num(ref.reps), igual = num(ref.kg) === kg, menos = !hoy && c.clase === 'descarga' ? 2 : 0
+  if (igual) return Math.min(Math.max(1, suyas - menos + (hoy || menos || c.clase === 'vuelta' ? 0 : 1)), Math.max(max, suyas))
+  return Math.min(Math.max(Math.floor(num(ref.kg) / Math.max(kg, 1) * (30 + suyas) - 30) - menos, min), max)
+}
+
+/** La primera vez con un ejercicio, qué hacer con el peso tras una serie: 1 sube, -1 baja, 0 repite. Pesan las repeticiones y, si se sabe, el RIR frente al que toca («3», «1-2»). */
+export function tanteo(reps, rir, r, toca) {
+  const [a, b = a] = toca.split('-').map(Number), deReps = reps > +r.reps_max ? 1 : reps < +r.reps_min ? -1 : 0
+  return Math.sign(deReps + (rir === null ? 0 : rir > b ? 1 : rir < a - 1 ? -1 : 0))
+}
+
+/** Si esa semana la última serie del ejercicio va al fallo para calibrar el RIR (columna opcional `calibra` de fases.csv). */
+export const calibra = (ejercicio, fase) => (fase.calibra ?? '').split(';').includes(ejercicio)
+
+/** RIR de una serie: el de la semana si lo hay («2 (rumano 3)», «1-2, básicos 2») y si no el del ejercicio («1; última serie 0-1»). */
+export function rirDe(r, fase, ultima) {
+  if (ultima && calibra(r.ejercicio, fase)) return '0'
+  if (fase.rir) {
+    const casos = [...fase.rir.matchAll(/(\p{L}+) (\d[\d-]*)/gu)], suyo = casos.find(([, quien]) => r.ejercicio.toLowerCase().includes(quien.toLowerCase())), basico = casos.find(([, quien]) => /^básicos?$/i.test(quien))
+    return suyo?.[2] ?? (r.secundarios && +r.reps_min <= 8 ? basico?.[2] : null) ?? fase.rir.match(/^\d[\d-]*/)?.[0] ?? fase.rir
+  }
+  return (ultima && r.rir.match(/última serie (\d[\d-]*)/)?.[1]) || r.rir.split(/[;,] /)[0]
+}
+
+/** El primer número de serie que falta de 1 a total, o null. Si se borra la 1 y queda la 2, falta la 1. */
+export function hueco(hechas, total) { for (let n = 1; n <= total; n++) if (!hechas.includes(n)) return n; return null }
+
+/** Minutos que quedan: calentar si aún no hay nada hecho, montar cada bloque pendiente, y cada serie con su descanso (tras la última no hay). */
+export function minutos(bs) {
+  const quedan = bs.map(b => b.filter(x => !x.fuera && x.hechas < x.plan)).filter(b => b.length); if (!quedan.length) return 0
+  const s = quedan.flat().reduce((t, x) => t + (x.plan - x.hechas) * (45 + x.descanso), 0) - quedan.at(-1).at(-1).descanso
+  return Math.round((bs.flat().some(x => x.hechas) ? 0 : 8) + 2.2 * quedan.length + s / 60)
+}
+
+/** En una lista de bloques de {hechas, plan, fuera}: el que toca. En una superserie, el que va por detrás. */
+export function toca(bs) {
+  for (const b of bs) { const p = b.filter(x => !x.fuera && x.hechas < x.plan).sort((x, y) => x.hechas - y.hechas); if (p.length) return p[0] }
+  return null
+}
+
+/** Semáforo de los testigos (Plan/Seguimiento.md): rojo con 3 en la misma semana, ámbar con 1 o 2 dos semanas seguidas. */
+export function semaforo(ts) {
+  const ult = ts.flatMap(t => Object.keys(t.sem)).sort().at(-1), caen = ts.filter(t => t.estado === 'CAÍDA' && t.sem[ult])
+  const repite = caen.filter(t => estado(Object.fromEntries(Object.entries(t.sem).filter(([w]) => w !== ult))) === 'CAÍDA')
+  return { color: !ult ? '' : caen.length >= 3 ? 'rojo' : repite.length ? 'ámbar' : caen.length ? 'aviso' : 'verde', caen: caen.map(t => t.ejercicio), repite: repite.map(t => t.ejercicio) }
 }
